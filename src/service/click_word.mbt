@@ -12,7 +12,7 @@ pub const HAN_ZI : String = "\u{7684}\u{4e00}\u{4e86}\u{662f}\u{6211}\u{4e0d}\u{
 pub fn random_words(rng : @common.Rng, word_count : Int) -> Array[String] {
   let words : Array[String] = []
   let mut done = words.length() >= word_count
-  while !done {
+  while !done && !rng.has_failed() {
     let word = rng.random_char(HAN_ZI).to_string()
     let mut exists = false
     for w in words {
@@ -143,14 +143,14 @@ pub fn click_word_check(
   cache : &@cache.Cache,
   token : String,
   point_json : String,
+  track_json? : String? = None,
+  client_id? : String = "",
 ) -> @protocol.ResponseModel {
   let key = captcha_key(token)
-  let stored = match cache.get(key) {
+  let stored = match cache.take(key) {
     Some(s) => s
     None => return @protocol.ResponseModel::error(@protocol.ApiCaptchaInvalid)
   }
-  // 验证码只用一次，即刻失效
-  cache.delete(key)
   let expected = match @protocol.Point::parse_captcha_json_array(stored) {
     Ok(points) => points
     Err(_) =>
@@ -199,6 +199,22 @@ pub fn click_word_check(
       return @protocol.ResponseModel::error(@protocol.ApiCaptchaCoordinateError)
     }
   }
+  match track_json {
+    Some(tj) =>
+      if config.track_required || tj.length() > 0 {
+        if tj.length() == 0 {
+          return @protocol.ResponseModel::error(@protocol.ApiCaptchaTrackError)
+        }
+        match validate_click_track(tj, expected.length()) {
+          Ok(_) => ()
+          Err(_) =>
+            return @protocol.ResponseModel::error(
+              @protocol.ApiCaptchaTrackError,
+            )
+        }
+      }
+    None => ()
+  }
   store_second_verification(
     config,
     cache,
@@ -206,6 +222,7 @@ pub fn click_word_check(
     user_json,
     expected[0].secret_key(),
     "clickWord",
+    client_id,
   )
 }
 
@@ -215,6 +232,13 @@ pub fn click_word_verification(
   config : CaptchaConfig,
   cache : &@cache.Cache,
   captcha_verification : String,
+  client_id? : String = "",
 ) -> @protocol.ResponseModel {
-  verification(config, cache, captcha_verification)
+  verification(
+    config,
+    cache,
+    captcha_verification,
+    client_id~,
+    captcha_type="clickWord",
+  )
 }

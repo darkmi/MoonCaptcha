@@ -1,7 +1,8 @@
 # MoonCaptcha 迁移设计
 
 > 依据：[AJ-Captcha 源码分析](./aj-captcha-analysis.md)（下称"分析文档"）
-> 状态：M1 / M2a 已交付并通过 `moon test`；Web 登录演示已提前交付；类库化设计见 §8。
+> 状态：M1–M6 核心已交付并通过 `moon test`（94 项）；Web 登录演示（弹出式/嵌入式、轨迹校验、图形回退）已交付；类库化设计见 §8。
+> 2026-10-19 安全加固：默认随机源改为直接 CSPRNG（删除 splitmix64 生产路径与时间戳降级，熵不可用 fail closed）；check/verify 原子消费并绑定客户端；新增轨迹校验、图形验证码回退与弹出式 UI。
 > 修订记录：2026-10-12/13 增补类库化设计（§8）；交付 M2b PNG 编解码、M2c 资源池、M3 字体光栅化、**M4 安全默认值与门面**（secure_random.mbt：`@env.rand` 跨平台 CSPRNG + 拒绝采样 key16；limit.mbt：滑动窗口频控修复 increment 缺陷 + 失败锁定默认开启；captcha_service.mbt：`CaptchaService` 门面 + CaptchaKind/CaptchaError），88 测试全绿。图像栈 M1–M3 完成：双模式完整 get + 真实底图逐像素验证 + 文泉驿真实字体目视验证。
 
 ## 1. 目标与非目标
@@ -74,7 +75,7 @@
 ### 4.2 可注入的副作用：时间与随机
 
 - `Cache::MemoryCache` 构造时注入 `now_ms : () -> Int64` 时钟（测试注入可控假时钟；集成层接各目标平台的真实时钟）。
-- `Rng` 显式传参、可播种（测试用固定种子保证可复现）。**类库化修订**：分发形态下不能要求集成方自己提供熵源——`common` 将补充 CSPRNG 门面（各 target extern 到平台安全随机），作为服务层默认构造；可播种 RNG 仅保留给测试（§8.2）。
+- `Rng` 显式传参、可播种（测试用固定种子保证可复现）。**安全加固修订**：`CaptchaService::new()` 默认直接使用平台 CSPRNG（`@env.rand`），splitmix64 仅保留给测试且不再用于 token/坐标/密钥；熵源不可用返回 6115 并拒绝签发验证码（fail closed），不再时间戳降级。公开 token 无法反推答案。
 
 ### 4.3 自实现 AES-128/ECB/PKCS7
 
@@ -109,9 +110,9 @@ AJ-Captcha 自身就用极简 JSON（`JsonUtil` 仅支持 PointVO）。MoonCaptc
 | **M1 核心逻辑** | common（RNG/UUID/Base64/jsonlite）· crypto（AES/ECB/PKCS7）· cache（trait + 内存实现）· protocol（repCode/VO/Point）· service（blockPuzzle / clickWord 的 check、verification、生成参数） | ✅ 已交付 |
 | **M2 图像栈** | M2a 抠图 ✅ → M2b PNG 编解码 ✅ → M2c 资源池 ✅；**blockPuzzle 完整 get 已打通**（get→check→verify 全链路测试 + 真实底图/模板逐像素验证） | ✅ 已交付（clickWord get 待 M3 字体） |
 | **M3 文字绘制** | 字体光栅化 ✅，**clickWord 完整 get 已打通**（文字含干扰字烧录 + 水印） | ✅ 已交付 |
-| **M4 集成层与安全默认值** | 门面 `CaptchaService`（§8.1）· CSPRNG 默认构造（§8.2）· 频控默认开启 · HTTP 端点适配（WASM/Native）· Redis 缓存参考实现。Web 登录演示（`demo/`，Node 参考集成）已提前交付 ✅ | 🔄 进行中 |
-| **M5 扩展** | rotatePuzzle / curveSlider、图形验证码（传统字符型）、UI 组件 | 待办 |
-| **M6 类库发布就绪**（2026-10-12 增补） | semver + CHANGELOG + `.mbti` 入库 · 三目标（wasm/js/native）CI · mooncakes.io 发布 · 公开 API doc comment 全覆盖 · 三平台集成示例 + AJ-Captcha 迁移指南 · `demo/` → `examples/` · 资源许可声明（§8.5） | 待办 |
+| **M4 集成层与安全默认值** | 门面 `CaptchaService`（§8.1）· 直接 CSPRNG 默认构造（§8.2，熵不可用 fail closed）· 频控默认开启 · HTTP 端点适配（WASM/JS/Native）· Web 登录演示（`demo/`，弹出式/嵌入式、轨迹、图形回退） | ✅ 已交付 |
+| **M5 扩展** | rotatePuzzle / curveSlider（可选）；图形验证码（点阵绘制 + 无 JS 表单回退）✅；弹出式/嵌入式 UI ✅；行为轨迹校验 ✅ | ✅ 核心交付完成 |
+| **M6 类库发布就绪**（2026-10-12 增补） | semver + CHANGELOG + `.mbti` 入库 · 三目标（wasm/js/native）CI · mooncakes.io 发布 · 公开 API doc comment 全覆盖 · 三平台集成示例 + AJ-Captcha 迁移指南 · 资源许可声明（§8.5） | 🔄 发布工程进行中 |
 
 ## 6. 集成层形态（预设，M4 落地）
 

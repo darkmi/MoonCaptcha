@@ -18,7 +18,7 @@ pub fn secure_bytes(Int32) -> FixedArray[Int32]?
 
 pub fn secure_key16() -> String?
 
-pub fn secure_seed() -> UInt64
+pub fn secure_seed() -> UInt64?
 
 pub fn secure_uuid() -> String?
 
@@ -31,8 +31,13 @@ pub fn utf8_encode(String) -> FixedArray[Int32]
 // Types and methods
 pub struct Rng {
   mut state : UInt64
+  secure : Bool
+  mut failed : Bool
 }
+pub fn Rng::from_csprng() -> Self
 pub fn Rng::from_secure_source() -> Self
+pub fn Rng::has_failed(Self) -> Bool
+pub fn Rng::is_secure(Self) -> Bool
 pub fn Rng::new(UInt64) -> Self
 pub fn Rng::next_bounded(Self, Int32) -> Int32
 pub fn Rng::of(Int32) -> Self

@@ -9,6 +9,8 @@ pub(all) enum RepCode {
   ApiCaptchaCoordinateError
   ApiCaptchaError
   ApiCaptchaBasemapNull
+  ApiCaptchaTrackError
+  ApiCaptchaEntropyError
   ApiReqLimitGetError
   ApiReqLockGetError
   ApiReqLimitCheckError
@@ -28,6 +30,8 @@ pub fn RepCode::code(self : RepCode) -> String {
     ApiCaptchaCoordinateError => "6111"
     ApiCaptchaError => "6112"
     ApiCaptchaBasemapNull => "6113"
+    ApiCaptchaTrackError => "6114"
+    ApiCaptchaEntropyError => "6115"
     ApiReqLimitGetError => "6201"
     ApiReqLockGetError => "6202"
     ApiReqLimitCheckError => "6204"
@@ -48,6 +52,8 @@ pub fn RepCode::message(self : RepCode) -> String {
     ApiCaptchaCoordinateError => "验证失败"
     ApiCaptchaError => "获取验证码失败,请联系管理员"
     ApiCaptchaBasemapNull => "底图未初始化成功，请检查路径"
+    ApiCaptchaTrackError => "行为轨迹异常，请重试"
+    ApiCaptchaEntropyError => "安全随机源不可用，请稍后再试"
     ApiReqLimitGetError => "get接口请求次数超限，请稍后再试!"
     ApiReqLockGetError => "接口验证失败数过多，请稍后再试"
     ApiReqLimitCheckError => "check接口请求次数超限，请稍后再试!"

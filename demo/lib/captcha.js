@@ -15,14 +15,15 @@ const { encodePNG } = require('./png');
 // ---------- 随机工具（语义对齐 RandomUtils） ----------
 
 function randInt(start, end) {
-  // [start, end)
-  return start + Math.floor(Math.random() * (end - start));
+  // [start, end)：使用 Node CSPRNG，绝不再使用 Math.random
+  if (end <= start) return start;
+  return crypto.randomInt(start, end);
 }
 
 function randomString(length) {
   const pool = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   let s = '';
-  for (let i = 0; i < length; i++) s += pool[Math.floor(Math.random() * pool.length)];
+  for (let i = 0; i < length; i++) s += pool[crypto.randomInt(0, pool.length)];
   return s;
 }
 
@@ -53,6 +54,12 @@ class TTLCache {
   }
   delete(key) {
     this.map.delete(key);
+  }
+  take(key) {
+    // 原子取出并删除（单线程 Node 中不会插入 await，天然原子）
+    const v = this.get(key);
+    this.map.delete(key);
+    return v;
   }
 }
 
@@ -186,7 +193,63 @@ function toBase64Png(img) {
 }
 
 function pick(arr) {
-  return arr[Math.floor(Math.random() * arr.length)];
+  return arr[crypto.randomInt(0, arr.length)];
+}
+
+// ---------- 轨迹校验 ----------
+
+function validateTrack(track, finalX) {
+  const arr = Array.isArray(track)
+    ? track
+    : typeof track === 'string' && track.length > 0
+      ? (() => { try { return JSON.parse(track); } catch (e) { return null; } })()
+      : null;
+  if (!Array.isArray(arr)) return false;
+  if (arr.length < 4 || arr.length > 300) return false;
+  let prevT = -1, prevX = -1;
+  let firstT = -1, lastT = 0, lastX = 0, distinct = 0;
+  for (let i = 0; i < arr.length; i++) {
+    const p = arr[i];
+    if (!p || typeof p !== 'object') return false;
+    const x = Number(p.x), y = Number(p.y), t = Number(p.t);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(t)) return false;
+    if (x < 0 || x > 4000 || y < 0 || y > 4000 || t < 0 || t > 300000) return false;
+    if (i === 0) firstT = t;
+    else {
+      if (t < prevT) return false;
+      if (t > prevT) distinct++;
+      if (Math.abs(x - prevX) > 200) return false;
+    }
+    prevT = t; prevX = x; lastT = t; lastX = x;
+  }
+  const duration = lastT - firstT;
+  if (duration < 200 || duration > 120000) return false;
+  if (distinct < 2) return false;
+  if (Math.abs(lastX - finalX) > 10) return false;
+  return true;
+}
+
+function validateClickTrack(track, expectedCount) {
+  const arr = Array.isArray(track)
+    ? track
+    : typeof track === 'string' && track.length > 0
+      ? (() => { try { return JSON.parse(track); } catch (e) { return null; } })()
+      : null;
+  if (!Array.isArray(arr)) return false;
+  if (arr.length < expectedCount || arr.length > 300) return false;
+  let prevT = -1, firstT = -1, lastT = 0;
+  for (let i = 0; i < arr.length; i++) {
+    const p = arr[i];
+    if (!p || typeof p !== 'object') return false;
+    const x = Number(p.x), y = Number(p.y), t = Number(p.t);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(t)) return false;
+    if (x < 0 || x > 2000 || y < 0 || y > 2000 || t < 0) return false;
+    if (i === 0) firstT = t;
+    else if (t < prevT) return false;
+    prevT = t; lastT = t;
+  }
+  if (arr.length > 1 && lastT - firstT < 50) return false;
+  return true;
 }
 
 /**
@@ -221,11 +284,10 @@ function getBlockPuzzle(store) {
 /**
  * blockPuzzle check：一次性 token → AES 解密坐标 → |Δx|≤5 且 y 严格相等 → 生成二次校验凭证。
  */
-function checkBlockPuzzle(store, { token, pointJson }) {
+function checkBlockPuzzle(store, { token, pointJson, track, trackJson, clientId }) {
   const key = CAPTCHA_KEY(token || '');
-  const raw = store.cache.get(key);
+  const raw = store.cache.take(key); // 原子取出并删除
   if (!raw) return err('6110', '验证码已失效，请重新获取');
-  store.cache.delete(key); // 验证码只用一次，即刻失效
   let stored, userJson;
   try {
     stored = JSON.parse(raw);
@@ -245,9 +307,14 @@ function checkBlockPuzzle(store, { token, pointJson }) {
   if (stored.x - SLIP_OFFSET > ux || ux > stored.x + SLIP_OFFSET || stored.y !== uy) {
     return err('6111', '验证失败');
   }
+  const trackData = track !== undefined ? track : trackJson;
+  if (!validateTrack(trackData, ux)) {
+    return err('6114', '行为轨迹异常，请重试');
+  }
   const verification = aesEncrypt(token + '---' + userJson, stored.secretKey);
   if (verification == null) return err('0001', 'AES加密失败');
-  store.cache.set(SECOND_KEY(verification), token, SECOND_EXPIRES_IN);
+  const meta = JSON.stringify({ token, captchaType: 'blockPuzzle', clientId: clientId || '' });
+  store.cache.set(SECOND_KEY(verification), meta, SECOND_EXPIRES_IN);
   return ok({ captchaType: 'blockPuzzle', token, result: true });
 }
 
@@ -263,7 +330,7 @@ function getClickWord(store) {
   // 去重随机选字
   const words = [];
   while (words.length < wordTotalCount) {
-    const w = HAN_ZI[Math.floor(Math.random() * HAN_ZI.length)];
+    const w = HAN_ZI[crypto.randomInt(0, HAN_ZI.length)];
     if (!words.includes(w)) words.push(w);
   }
   const wordList = [];
@@ -298,7 +365,7 @@ function getClickWord(store) {
 
 // randomWordPoint：avgWidth 分列，内边距 HAN_ZI_SIZE_HALF
 function randomWordPoint(w, h, wordSortIndex, wordCount) {
-  const half = HAN_ZI_SIZE / 2;
+  const half = Math.floor(HAN_ZI_SIZE / 2); // 对齐 Java / MoonBit 整数除法
   const avgWidth = Math.floor(w / (wordCount + 1));
   let x;
   if (avgWidth < half) {
@@ -315,11 +382,10 @@ function randomWordPoint(w, h, wordSortIndex, wordCount) {
 /**
  * clickWord check：一次性 token → 以首点 secretKey 解密 → 逐点 |Δ|≤字号 → 生成凭证。
  */
-function checkClickWord(store, { token, pointJson }) {
+function checkClickWord(store, { token, pointJson, track, trackJson, clientId }) {
   const key = CAPTCHA_KEY(token || '');
-  const raw = store.cache.get(key);
+  const raw = store.cache.take(key);
   if (!raw) return err('6110', '验证码已失效，请重新获取');
-  store.cache.delete(key);
   let expected;
   try {
     expected = JSON.parse(raw);
@@ -347,21 +413,110 @@ function checkClickWord(store, { token, pointJson }) {
       return err('6111', '验证失败');
     }
   }
+  const trackData = track !== undefined ? track : trackJson;
+  if (!validateClickTrack(trackData, expected.length)) {
+    return err('6114', '行为轨迹异常，请重试');
+  }
   const verification = aesEncrypt(token + '---' + userJson, expected[0].secretKey);
   if (verification == null) return err('0001', 'AES加密失败');
-  store.cache.set(SECOND_KEY(verification), token, SECOND_EXPIRES_IN);
+  const meta = JSON.stringify({ token, captchaType: 'clickWord', clientId: clientId || '' });
+  store.cache.set(SECOND_KEY(verification), meta, SECOND_EXPIRES_IN);
   return ok({ captchaType: 'clickWord', token, result: true });
 }
 
 /**
  * verification：二次校验（业务后端），凭证取出后即刻失效（防重放）。
  */
-function verify(store, captchaVerification) {
+function verify(store, captchaVerification, clientId) {
   if (!captchaVerification) return err('0011', 'captchaVerification不能为空');
   const key = SECOND_KEY(captchaVerification);
-  if (!store.cache.get(key)) return err('6110', '验证码已失效，请重新获取');
-  store.cache.delete(key);
+  const raw = store.cache.take(key); // 原子消费，防并发重放
+  if (!raw) return err('6110', '验证码已失效，请重新获取');
+  try {
+    const meta = JSON.parse(raw);
+    if (meta && meta.clientId && clientId && meta.clientId !== clientId) {
+      return err('6110', '验证码已失效，请重新获取');
+    }
+  } catch (e) { /* 兼容旧格式 */ }
   return ok(null);
+}
+
+// ---------- 图形验证码回退（无 JS 表单/无障碍场景） ----------
+
+const GRAPHIC_FONT = [
+  '01110100011000111111100011000110001',
+  '11110100011000111110100011000111110',
+  '01110100011000010000100001000101110',
+  '11110100011000110001100011000111110',
+  '11111100001000011110100001000011111',
+  '11111100001000011110100001000010000',
+  '01110100011000010111100011000101110',
+  '10001100011000111111100011000110001',
+  '00111000100001000010000101001001100',
+  '10001100101010011000101001001010001',
+  '10000100001000010000100001000011111',
+  '10001110111010110101100011000110001',
+  '10001110011010110011100011000110001',
+  '11110100011000111110100001000010000',
+  '01110100011000110001101010010001101',
+  '11110100011000111110101001001010001',
+];
+const GRAPHIC_CHARSET = 'ABCDEFGHJKLMNPQR';
+
+function getGraphic(store) {
+  const length = 4;
+  const chars = [];
+  for (let i = 0; i < length; i++) chars.push(GRAPHIC_CHARSET[crypto.randomInt(0, GRAPHIC_CHARSET.length)]);
+  const token = uuid();
+  const answer = chars.join('');
+  const w = 160, h = 56;
+  const img = { width: w, height: h, px: new Uint8Array(w * h * 4) };
+  const bg = [randInt(225, 256), randInt(225, 256), randInt(225, 256)];
+  for (let i = 0; i < w * h; i++) {
+    img.px[i * 4] = bg[0]; img.px[i * 4 + 1] = bg[1]; img.px[i * 4 + 2] = bg[2]; img.px[i * 4 + 3] = 255;
+  }
+  const setPx = (x, y, c) => {
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    const i = (Math.trunc(y) * w + Math.trunc(x)) * 4;
+    img.px[i] = c[0]; img.px[i + 1] = c[1]; img.px[i + 2] = c[2]; img.px[i + 3] = 255;
+  };
+  for (let i = 0; i < 160; i++) { const s = randInt(150, 235); setPx(randInt(0, w), randInt(0, h), [s, s, s]); }
+  for (let i = 0; i < length; i++) {
+    const gi = GRAPHIC_CHARSET.indexOf(chars[i]);
+    const glyph = GRAPHIC_FONT[gi];
+    const scale = 4;
+    const baseX = 14 + i * 34 + randInt(-3, 4);
+    const baseY = 12 + randInt(-4, 5);
+    const fg = [randInt(10, 90), randInt(10, 90), randInt(10, 90)];
+    for (let row = 0; row < 7; row++) for (let col = 0; col < 5; col++) {
+      if (glyph[row * 5 + col] === '1') {
+        for (let dy = 0; dy < scale; dy++) for (let dx = 0; dx < scale; dx++) setPx(baseX + col * scale + dx, baseY + row * scale + dy, fg);
+      }
+    }
+  }
+  for (let i = 0; i < 3; i++) {
+    let x = randInt(0, w), y = randInt(0, h);
+    const dx = randInt(-8, 9), dy = randInt(-2, 3);
+    const c = [randInt(80, 180), randInt(80, 180), randInt(80, 180)];
+    for (let s = 0; s < 30 && x >= 0 && x < w && y >= 0 && y < h; s++) { setPx(x, y, c); x += dx; y += dy; }
+  }
+  store.cache.set(CAPTCHA_KEY(token), answer, EXPIRES_IN);
+  return ok({ captchaType: 'graphic', originalImageBase64: toBase64Png(img), token, secretKey: '' });
+}
+
+function checkGraphic(store, { token, code, pointJson, clientId }) {
+  const raw = store.cache.take(CAPTCHA_KEY(token || ''));
+  if (!raw) return err('6110', '验证码已失效，请重新获取');
+  const input = normalizeCode(String(code || pointJson || ''));
+  if (!input || input !== normalizeCode(raw)) return err('6111', '验证失败');
+  const meta = JSON.stringify({ token, captchaType: 'graphic', clientId: clientId || '' });
+  const verification = token + '---' + input;
+  store.cache.set(SECOND_KEY(verification), meta, SECOND_EXPIRES_IN);
+  return ok({ captchaType: 'graphic', token, result: true });
+}
+
+function normalizeCode(s) {
+  return String(s).trim().toUpperCase();
 }
 
 module.exports = {
@@ -370,5 +525,9 @@ module.exports = {
   checkBlockPuzzle,
   getClickWord,
   checkClickWord,
+  getGraphic,
+  checkGraphic,
   verify,
+  validateTrack,
+  validateClickTrack,
 };

@@ -9,7 +9,7 @@
 <body>
   <header class="page-header">
     <h1>MoonCaptcha <span>行为验证码登录演示</span></h1>
-    <p>基于 AJ-Captcha 兼容协议 · 滑动拼图 / 文字点选 · 服务端二次校验</p>
+    <p>基于 AJ-Captcha 兼容协议 · 滑动拼图 / 文字点选 · 轨迹校验 · 服务端二次校验</p>
   </header>
 
   <main class="layout">
@@ -24,17 +24,19 @@
         <input id="password" type="password" placeholder="任意密码"/>
       </div>
 
-      <div class="mode-tabs">
-        <button class="mode-tab active" data-mode="blockPuzzle">🧩 滑动拼图</button>
-        <button class="mode-tab" data-mode="clickWord">🔤 文字点选</button>
-        <button id="btn-refresh" title="刷新验证码">&#8635; 刷新</button>
+      <div class="field">
+        <label>人机验证</label>
+        <button id="btn-open-captcha" type="button" class="captcha-trigger">点击进行人机验证</button>
+        <div id="captcha-inline" class="captcha-inline hidden"></div>
+        <div class="captcha-tip" id="captcha-tip">请先完成验证码</div>
       </div>
-
-      <div id="captcha-panel"><!-- 验证码组件挂载点 --></div>
-      <div class="captcha-tip" id="captcha-tip">请先完成验证码</div>
 
       <button id="btn-login" class="btn-primary" disabled>登 录</button>
       <div class="msg" id="login-msg"></div>
+      <p class="hint" style="margin-top:10px">
+        默认弹出式 UI；<a href="/?ui=embed">嵌入式 UI 演示</a> ·
+        <a href="/graphic">图形验证码（无 JS 回退）</a>
+      </p>
     </section>
 
     <section class="card hidden" id="done-card">
@@ -50,6 +52,17 @@
       <div id="proto-log"><div class="log-empty">暂无请求</div></div>
     </aside>
   </main>
+
+  <!-- 弹出式验证码浮层（默认 UI 模式） -->
+  <div id="captcha-modal" class="captcha-modal hidden" role="dialog" aria-modal="true" aria-labelledby="captcha-modal-title">
+    <div class="captcha-modal-card" id="captcha-modal-card">
+      <div class="captcha-modal-head">
+        <h3 id="captcha-modal-title">请完成安全验证</h3>
+        <button id="btn-close-captcha" type="button" class="captcha-modal-close" aria-label="关闭验证">×</button>
+      </div>
+      <div id="captcha-modal-body"></div>
+    </div>
+  </div>
 
   <footer class="page-footer">
     MoonCaptcha demo · 协议兼容 <a href="https://gitee.com/belief-team/captcha" target="_blank" rel="noopener">AJ-Captcha</a> ·

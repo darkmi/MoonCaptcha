@@ -63,14 +63,15 @@ pub fn block_puzzle_check(
   cache : &@cache.Cache,
   token : String,
   point_json : String,
+  track_json? : String? = None,
+  client_id? : String = "",
 ) -> @protocol.ResponseModel {
   let key = captcha_key(token)
-  let stored = match cache.get(key) {
+  // 原子取出并删除：验证码只用一次，避免并发重放
+  let stored = match cache.take(key) {
     Some(s) => s
     None => return @protocol.ResponseModel::error(@protocol.ApiCaptchaInvalid)
   }
-  // 验证码只用一次，即刻失效
-  cache.delete(key)
   let point = match @protocol.Point::parse_captcha_json(stored) {
     Ok(p) => p
     Err(_) =>
@@ -101,6 +102,24 @@ pub fn block_puzzle_check(
     point.y() != user_point.y() {
     return @protocol.ResponseModel::error(@protocol.ApiCaptchaCoordinateError)
   }
+  // 行为轨迹校验：低层直接调用未传 track_json 时保持向后兼容；
+  // 门面 CaptchaService 总会传入（即使为空串），默认配置要求轨迹。
+  match track_json {
+    Some(tj) =>
+      if config.track_required || tj.length() > 0 {
+        if tj.length() == 0 {
+          return @protocol.ResponseModel::error(@protocol.ApiCaptchaTrackError)
+        }
+        match validate_track(tj, user_point.x(), config) {
+          Ok(_) => ()
+          Err(_) =>
+            return @protocol.ResponseModel::error(
+              @protocol.ApiCaptchaTrackError,
+            )
+        }
+      }
+    None => ()
+  }
   store_second_verification(
     config,
     cache,
@@ -108,28 +127,38 @@ pub fn block_puzzle_check(
     user_json,
     point.secret_key(),
     "blockPuzzle",
+    client_id,
   )
 }
 
 ///|
 /// check 成功后的共用收尾：生成二次校验凭证并写入缓存，返回成功响应。
 /// 明文为 token + "---" + 解密后的 pointJson 原串（不得重新序列化）。
-fn store_second_verification(
+pub fn store_second_verification(
   config : CaptchaConfig,
   cache : &@cache.Cache,
   token : String,
   point_json : String,
   secret_key : String,
   captcha_type : String,
+  client_id : String,
 ) -> @protocol.ResponseModel {
   let verification = match
     @crypto.aes_encrypt(token + "---" + point_json, secret_key) {
     Some(v) => v
     None => return @protocol.ResponseModel::error_msg(Error, "AES加密失败")
   }
+  // 绑定 token、类型与客户端上下文；verify 时校验并原子消费
+  let meta = "{\"token\":" +
+    @common.json_escape_string(token) +
+    ",\"captchaType\":" +
+    @common.json_escape_string(captcha_type) +
+    ",\"clientId\":" +
+    @common.json_escape_string(client_id) +
+    "}"
   cache.set(
     second_captcha_key(verification),
-    token,
+    meta,
     config.second_expires_in_seconds,
   )
   @protocol.ResponseModel::success_data(
@@ -144,8 +173,15 @@ pub fn block_puzzle_verification(
   config : CaptchaConfig,
   cache : &@cache.Cache,
   captcha_verification : String,
+  client_id? : String = "",
 ) -> @protocol.ResponseModel {
-  verification(config, cache, captcha_verification)
+  verification(
+    config,
+    cache,
+    captcha_verification,
+    client_id~,
+    captcha_type="blockPuzzle",
+  )
 }
 
 ///|
@@ -154,16 +190,33 @@ pub fn verification(
   config : CaptchaConfig,
   cache : &@cache.Cache,
   captcha_verification : String,
+  client_id? : String = "",
+  captcha_type? : String = "",
 ) -> @protocol.ResponseModel {
   let _ = config
   if captcha_verification.length() == 0 {
     return @protocol.ResponseModel::blank_error("captchaVerification")
   }
   let key = second_captcha_key(captcha_verification)
-  if !cache.exists(key) {
-    return @protocol.ResponseModel::error(@protocol.ApiCaptchaInvalid)
+  // 原子取出并删除：并发重放只有一个请求能成功
+  let stored = match cache.take(key) {
+    Some(s) => s
+    None => return @protocol.ResponseModel::error(@protocol.ApiCaptchaInvalid)
   }
-  // 二次校验取值后，即刻失效
-  cache.delete(key)
+  match @common.parse_json(stored) {
+    Ok(v) => {
+      let stored_client = v.field_str("clientId").unwrap_or("")
+      let stored_type = v.field_str("captchaType").unwrap_or("")
+      if stored_client.length() > 0 && stored_client != client_id {
+        return @protocol.ResponseModel::error(@protocol.ApiCaptchaInvalid)
+      }
+      if captcha_type.length() > 0 &&
+        stored_type.length() > 0 &&
+        stored_type != captcha_type {
+        return @protocol.ResponseModel::error(@protocol.ApiCaptchaInvalid)
+      }
+    }
+    Err(_) => ()
+  }
   @protocol.ResponseModel::success()
 }

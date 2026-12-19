@@ -9,21 +9,23 @@ import {
 }
 
 // Values
+pub const ENTROPY_UNAVAILABLE : String = "安全随机源不可用"
+
 pub const HAN_ZI : String = "的一了是我不在人们有来他这上着个地到大里说就去子得也和那要下看天时过出小么起你都把好还多没为又可家学只以主会样年想生同老中十从自面前头道它后然走很像见两用她国动进成回什边作对开而己些现山民候经发工向事命给长水几义三声于高手知理眼志点心战二问但身方实吃做叫当住听革打呢真全才四已所敌之最光产情路分总条白话东席次亲如被花口放儿常气五第使写军吧文运再果怎定许快明行因别飞外树物活部门无往船望新带队先力完却站代员机更九您每风级跟笑啊孩万少直意夜比阶连车重便斗马哪化太指变社似士者干石满日决百原拿群究各六本思解立河村八难早论吗根共让相研今其书坐接应关信觉步反处记将千找争领或师结块跑谁草越字加脚紧爱等习阵怕月青半火法题建赶位唱海七女任件感准张团屋离色脸片科倒睛利世刚且由送切星导晚表够整认响雪流未场该并底深刻平伟忙提确近亮轻讲农古黑告界拉名呀土清阳照办史改历转画造嘴此治北必服雨穿内识验传业菜爬睡兴形量咱观苦体众通冲合破友度术饭公旁房极南枪读沙岁线野坚空收算至政城劳落钱特围弟胜教热展包歌类渐强数乡呼性音答哥际旧神座章帮啦受系令跳非何牛取入岸敢掉忽种装顶急林停息句区衣般报另压慢叔背细"
 
-pub fn block_puzzle_check(CaptchaConfig, &@cache.Cache, String, String) -> @protocol.ResponseModel
+pub fn block_puzzle_check(CaptchaConfig, &@cache.Cache, String, String, track_json? : String?, client_id? : String) -> @protocol.ResponseModel
 
 pub fn block_puzzle_store(CaptchaConfig, &@cache.Cache, String, @protocol.Point) -> Unit
 
-pub fn block_puzzle_verification(CaptchaConfig, &@cache.Cache, String) -> @protocol.ResponseModel
+pub fn block_puzzle_verification(CaptchaConfig, &@cache.Cache, String, client_id? : String) -> @protocol.ResponseModel
 
 pub fn captcha_key(String) -> String
 
-pub fn click_word_check(CaptchaConfig, &@cache.Cache, String, String) -> @protocol.ResponseModel
+pub fn click_word_check(CaptchaConfig, &@cache.Cache, String, String, track_json? : String?, client_id? : String) -> @protocol.ResponseModel
 
 pub fn click_word_store(CaptchaConfig, &@cache.Cache, String, Array[@protocol.Point]) -> Unit
 
-pub fn click_word_verification(CaptchaConfig, &@cache.Cache, String) -> @protocol.ResponseModel
+pub fn click_word_verification(CaptchaConfig, &@cache.Cache, String, client_id? : String) -> @protocol.ResponseModel
 
 pub fn generate_click_word_data(@common.Rng, Int32, Int32, CaptchaConfig) -> ClickWordData
 
@@ -32,6 +34,10 @@ pub fn generate_jigsaw_point(@common.Rng, Int32, Int32, Int32, Int32, Bool) -> @
 pub fn get_block_puzzle(CaptchaConfig, @common.Rng, @image.ImagePool, &@cache.Cache, @image.Font?) -> Result[@protocol.GetResponse, String]
 
 pub fn get_click_word(CaptchaConfig, @common.Rng, @image.ImagePool, &@cache.Cache, @image.Font?) -> Result[@protocol.GetResponse, String]
+
+pub fn graphic_check(CaptchaConfig, &@cache.Cache, String, String, client_id? : String) -> @protocol.ResponseModel
+
+pub fn graphic_get(CaptchaConfig, @common.Rng, &@cache.Cache) -> Result[@protocol.GetResponse, String]
 
 pub fn random_word_point(@common.Rng, Int32, Int32, Int32, Int32, Int32) -> @protocol.Point
 
@@ -47,7 +53,13 @@ pub fn rate_limit_verify(RateLimitConfig, &@cache.Cache, String) -> @protocol.Re
 
 pub fn second_captcha_key(String) -> String
 
-pub fn verification(CaptchaConfig, &@cache.Cache, String) -> @protocol.ResponseModel
+pub fn store_second_verification(CaptchaConfig, &@cache.Cache, String, String, String, String, String) -> @protocol.ResponseModel
+
+pub fn validate_click_track(String, Int32) -> Result[Unit, String]
+
+pub fn validate_track(String, Int32, CaptchaConfig) -> Result[Unit, String]
+
+pub fn verification(CaptchaConfig, &@cache.Cache, String, client_id? : String, captcha_type? : String) -> @protocol.ResponseModel
 
 // Errors
 
@@ -61,11 +73,17 @@ pub(all) struct CaptchaConfig {
   word_total_count : Int32
   interference_options : Int32
   water_mark : String
+  track_required : Bool
+  track_min_duration_ms : Int32
+  track_min_points : Int32
+  graphic_length : Int32
+  graphic_charset : String
 }
 pub fn CaptchaConfig::default() -> Self
 
 pub enum CaptchaError {
   BasemapMissing
+  EntropyUnavailable
   RateLimited(@protocol.RepCode)
 }
 pub fn CaptchaError::message(Self) -> String
@@ -75,6 +93,7 @@ pub fn CaptchaError::to_response(Self) -> @protocol.ResponseModel
 pub(all) enum CaptchaKind {
   BlockPuzzle
   ClickWord
+  Graphic
 }
 pub fn CaptchaKind::code(Self) -> String
 pub fn CaptchaKind::parse(String) -> Self?
@@ -86,7 +105,7 @@ pub struct CaptchaService {
   rng : @common.Rng
   limits : RateLimitConfig
 }
-pub fn CaptchaService::check(Self, &@cache.Cache, CaptchaKind, client_id? : String, token? : String, point_json? : String) -> @protocol.ResponseModel
+pub fn CaptchaService::check(Self, &@cache.Cache, CaptchaKind, client_id? : String, token? : String, point_json? : String, track_json? : String) -> @protocol.ResponseModel
 pub fn CaptchaService::get(Self, &@cache.Cache, CaptchaKind, client_id? : String) -> Result[@protocol.GetResponse, CaptchaError]
 pub fn CaptchaService::new(@image.ImagePool, config? : CaptchaConfig, font? : @image.Font?, limits? : RateLimitConfig) -> Self
 pub fn CaptchaService::set_font(Self, @image.Font?) -> Unit

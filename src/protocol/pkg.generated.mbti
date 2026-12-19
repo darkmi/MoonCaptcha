@@ -40,6 +40,8 @@ pub(all) enum RepCode {
   ApiCaptchaCoordinateError
   ApiCaptchaError
   ApiCaptchaBasemapNull
+  ApiCaptchaTrackError
+  ApiCaptchaEntropyError
   ApiReqLimitGetError
   ApiReqLockGetError
   ApiReqLimitCheckError

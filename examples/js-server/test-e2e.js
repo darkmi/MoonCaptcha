@@ -26,6 +26,17 @@ function check(name, cond) {
   console.log((cond ? 'PASS' : 'FAIL') + '  ' + name);
 }
 
+function humanTrack(finalX) {
+  const mid = Math.floor(finalX / 2);
+  return JSON.stringify([
+    { x: 0, y: 20, t: 0 },
+    { x: 10, y: 20, t: 55 },
+    { x: mid, y: 20, t: 120 },
+    { x: finalX - 2, y: 20, t: 190 },
+    { x: finalX, y: 20, t: 260 },
+  ]);
+}
+
 async function main() {
   // 1. blockPuzzle 全链路：目标 x ∈ [200, 216)，容差 ±5 → dx=200/206/212 三次必中
   let solved = null;
@@ -42,6 +53,7 @@ async function main() {
       kind: 'blockPuzzle',
       token: d.token,
       pointJson: aesEncrypt(raw, d.secretKey),
+      trackJson: humanTrack(dx),
     });
     if (r.repCode === '0000') {
       solved = { d, raw };
@@ -68,6 +80,7 @@ async function main() {
       kind: 'blockPuzzle',
       token: solved.d.token,
       pointJson: aesEncrypt(solved.raw, solved.d.secretKey),
+      trackJson: humanTrack(200),
     });
     check('token 二次使用 → 6110', r.repCode === '6110');
   }

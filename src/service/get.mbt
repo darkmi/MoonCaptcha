@@ -1,4 +1,8 @@
 ///|
+/// 安全熵不可用时的统一错误文案（服务层据此映射 6115）。
+pub const ENTROPY_UNAVAILABLE : String = "安全随机源不可用"
+
+///|
 /// get 完整生成流程（blockPuzzle）：选图 → 水印 → 随机坐标 → 抠图 → 双图编码 → 存储坐标。
 /// 对齐 BlockPuzzleCaptchaServiceImpl#get + pictureTemplatesCut；
 /// 与 Java 版的差异：底图输出 PNG 而非 JPG（体积稍大，见迁移设计 §6），
@@ -40,6 +44,9 @@ pub fn get_block_puzzle(
   )
   let piece = @image.cut_by_template(bg, template, point.x(), 0)
   let token = rng.uuid()
+  if rng.has_failed() {
+    return Err(ENTROPY_UNAVAILABLE)
+  }
   block_puzzle_store(config, cache, token, point)
   Ok({
     captcha_type: "blockPuzzle",
@@ -91,6 +98,9 @@ pub fn get_click_word(
     None => ()
   }
   let token = rng.uuid()
+  if rng.has_failed() {
+    return Err(ENTROPY_UNAVAILABLE)
+  }
   click_word_store(config, cache, token, data.point_list)
   Ok({
     captcha_type: "clickWord",

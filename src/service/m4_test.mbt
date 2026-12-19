@@ -7,6 +7,19 @@ fn make_limit_cache(clock : FakeClock) -> @cache.MemoryCache {
 }
 
 ///|
+fn human_track(final_x : Int) -> String {
+  // 模拟真人 260ms 拖动采样（满足默认 track_min_points/track_min_duration_ms）
+  let mid = final_x / 2
+  "[{\"x\":0,\"y\":20,\"t\":0},{\"x\":10,\"y\":20,\"t\":55},{\"x\":" +
+  mid.to_string() +
+  ",\"y\":20,\"t\":120},{\"x\":" +
+  (final_x - 2).to_string() +
+  ",\"y\":20,\"t\":190},{\"x\":" +
+  final_x.to_string() +
+  ",\"y\":20,\"t\":260}]"
+}
+
+///|
 test "rate limit get exceeds per-minute cap" {
   let clock = FakeClock::make()
   let cache = make_limit_cache(clock)
@@ -125,6 +138,7 @@ test "facade full chain with rate limiting" {
     client_id="user-1",
     token=resp.token,
     point_json~,
+    track_json=human_track(point.x()),
   )
   assert_true(check_resp.is_success())
   let verification = match

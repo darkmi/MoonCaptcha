@@ -71,30 +71,24 @@ pub fn secure_uuid() -> String? {
 }
 
 ///|
-/// 从安全熵派生 UInt64 种子；熵不可用时以时间混淆降级（非密码学安全）。
-pub fn secure_seed() -> UInt64 {
+/// 从安全熵派生 UInt64 种子；熵不可用返回 None（不再使用时间戳降级）。
+pub fn secure_seed() -> UInt64? {
   match secure_bytes(8) {
     Some(bs) => {
       let mut v : UInt64 = 0UL
       for b in bs {
         v = v * 256UL + b.to_uint64()
       }
-      v
+      Some(v)
     }
-    None => {
-      let t = @env.now()
-      let mixed = t ^ (t << 21) ^ (t >> 35) ^ (t << 4)
-      if mixed == 0UL {
-        0x9E3779B97F4A7C15UL
-      } else {
-        mixed
-      }
-    }
+    None => None
   }
 }
 
 ///|
-/// 安全种子的 Rng 构造（服务层默认随机源；测试请用 Rng::new(固定种子)）。
+/// 服务层默认随机源：直接使用平台 CSPRNG 的 Rng。
+/// 与旧的“安全种子 + splitmix64”不同，每次取值独立读取操作系统/运行时安全熵，
+/// 公开的 token 输出无法反推出坐标或密钥；熵不可用时由 Rng::has_failed() 暴露。
 pub fn Rng::from_secure_source() -> Rng {
-  Rng::new(secure_seed())
+  Rng::from_csprng()
 }

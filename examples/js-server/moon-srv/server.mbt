@@ -188,6 +188,7 @@ pub fn js_captcha_check(request : String) -> String {
         client_id=req_str(req, "clientId"),
         token=req_str(req, "token"),
         point_json=req_str(req, "pointJson"),
+        track_json=req_str(req, "trackJson"),
       )
       .to_json()
   }

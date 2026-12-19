@@ -55,6 +55,16 @@ test "cache delete removes key" {
 }
 
 ///|
+test "cache take atomically consumes value" {
+  let clock = FakeClock::new()
+  let cache = make_cache(clock)
+  cache.set("k", "v", 60L)
+  assert_true(cache.take("k") == Some("v"))
+  assert_true(cache.take("k") is None)
+  assert_true(cache.get("k") is None)
+}
+
+///|
 test "cache zero ttl means never expire" {
   let clock = FakeClock::new()
   let cache = make_cache(clock)

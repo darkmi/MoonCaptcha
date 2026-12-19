@@ -41,9 +41,10 @@ MoonCaptcha 是一个基于 [MoonBit](https://www.moonbitlang.com/) 的行为验
 
 **🔐 安全的二次校验机制**
 
-- 验证码由服务端生成，前端交互结果仅作为校验输入；
-- 验证码令牌一次性使用，防重放攻击；
-- 校验答案匹配、有效期与请求上下文，不信任前端提交的结果。
+- 默认随机源直接使用平台 CSPRNG（`@env.rand`），token/密钥/坐标独立取值，公开 token 无法反推答案；熵不可用时 fail closed；
+- 行为轨迹校验（采样点、时长、终点一致性、瞬移/机器人特征）默认开启；
+- 验证码与二次校验凭证均原子取出并删除（一次性），绑定客户端上下文，防重放；
+- 不信任前端提交的结果；`secretKey` 仅为协议兼容公开字段，不作为认证秘密。
 
 **🚀 MoonBit 生态优势**
 
@@ -80,11 +81,11 @@ sequenceDiagram
 
 | 能力 | 状态 |
 | --- | --- |
-| 滑动拼图验证（生成 → 校验 → 二次校验全链路） | ✅ 已实现（图像栈完整） |
-| 文字点选验证（布点 + 文字烧录 + 逐点校验） | ✅ 已实现（TTF 字体光栅化） |
-| 图形验证码 | 🚧 规划中 |
-| 弹出式 / 嵌入式 UI | 🚧 规划中 |
-| 后端二次校验 API | ✅ 已实现（门面 CaptchaService + 频控 + CSPRNG） |
+| 滑动拼图验证（生成 → 轨迹 → 校验 → 二次校验全链路） | ✅ 已实现（图像栈完整 + 轨迹校验） |
+| 文字点选验证（布点 + 文字烧录 + 逐点校验 + 轨迹） | ✅ 已实现（TTF 字体光栅化） |
+| 图形验证码（含无 JS 表单回退） | ✅ 已实现（服务端点阵绘制 + `/graphic` 表单页） |
+| 弹出式 / 嵌入式 UI | ✅ 已实现（demo 默认弹出式，`?ui=embed` 嵌入式） |
+| 后端二次校验 API | ✅ 已实现（CSPRNG fail-closed + 频控 + 原子消费 + 客户端绑定） |
 | HTTP 服务示例 | ✅ [examples/js-server](examples/js-server/README.md)（MoonBit 引擎 + Node 宿主，协议 E2E 10/10） |
 | 文档与示例 | 🔄 开发中（[源码分析](docs/aj-captcha-analysis.md) / [迁移设计](docs/migration-design.md) 已发布） |
 
@@ -97,9 +98,12 @@ sequenceDiagram
 可以先通过 `demo/` 目录下的 Web 登录演示页体验两种行为验证码的完整流程（见 [demo/README.md](demo/README.md)）：
 
 ```bash
-node demo/server.js
-# → http://localhost:3000
+node demo/server.js              # 弹出式演示，/?ui=embed 嵌入式，/graphic 图形回退
+node demo/test-e2e.js            # 26 项端到端与安全回归测试
+moon test                        # MoonBit 核心 94 项测试
 ```
+
+安全设计与验收说明见 [SECURITY.md](./SECURITY.md)。
 
 ### 相关项目
 

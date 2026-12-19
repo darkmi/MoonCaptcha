@@ -1,14 +1,38 @@
 ///|
-/// splitmix64 伪随机数生成器。
+/// 随机数源。
+/// - 生产默认由 `Rng::from_secure_source()` 构造：每次取值直接读取平台 CSPRNG（@env.rand），
+///   不保留可被公开输出反推的内部状态；熵源不可用时置 failed 标记，由服务层 fail closed。
+/// - `Rng::new(seed)` / `Rng::of(seed)` 是确定性的 splitmix64，仅用于测试与可复现实验，
+///   不得用于生产令牌、答案或密钥生成。
 /// 区间语义对齐 java.util.Random / AJ-Captcha 的 RandomUtils：[start, end) 左闭右开。
-/// 核心逻辑要求可复现，熵源由集成层负责注入（见 docs/migration-design.md §4.2）。
 pub struct Rng {
   mut state : UInt64
+  secure : Bool
+  mut failed : Bool
 }
 
 ///|
+/// 确定性种子构造（仅测试/可复现场景）。
 pub fn Rng::new(seed : UInt64) -> Rng {
-  { state: seed, }
+  { state: seed, secure: false, failed: false }
+}
+
+///|
+/// CSPRNG 构造：每次随机取值都来自平台安全随机源。
+pub fn Rng::from_csprng() -> Rng {
+  { state: 0UL, secure: true, failed: false }
+}
+
+///|
+/// 是否使用 CSPRNG。
+pub fn Rng::is_secure(self : Rng) -> Bool {
+  self.secure
+}
+
+///|
+/// 安全熵读取是否失败（失败后调用方必须拒绝签发验证码）。
+pub fn Rng::has_failed(self : Rng) -> Bool {
+  self.failed
 }
 
 ///|
@@ -19,11 +43,27 @@ pub fn Rng::of(seed : Int) -> Rng {
 
 ///|
 fn Rng::next_u64(self : Rng) -> UInt64 {
-  self.state = self.state + 0x9E3779B97F4A7C15UL
-  let mut z = self.state
-  z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL
-  z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL
-  z ^ (z >> 31)
+  if self.secure {
+    match @env.rand(8) {
+      Some(bytes) => {
+        let mut v : UInt64 = 0UL
+        for i in 0..<8 {
+          v = (v << 8) | (bytes.at(i).to_int() & 0xFF).to_uint64()
+        }
+        v
+      }
+      None => {
+        self.failed = true
+        0UL
+      }
+    }
+  } else {
+    self.state = self.state + 0x9E3779B97F4A7C15UL
+    let mut z = self.state
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL
+    z ^ (z >> 31)
+  }
 }
 
 ///|
@@ -38,6 +78,9 @@ fn Rng::next31(self : Rng) -> Int {
 pub fn Rng::next_bounded(self : Rng, bound : Int) -> Int {
   if bound <= 0 {
     abort("Rng::next_bounded: bound must be positive")
+  }
+  if self.failed {
+    return 0
   }
   // 2^31 - 1 以下最大的、能被 bound 整除的数之上的拒绝线
   let limit = 2147483647 - 2147483647 % bound

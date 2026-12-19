@@ -17,6 +17,16 @@ pub(all) struct CaptchaConfig {
   interference_options : Int
   /// 右下角水印文字（aj.captcha.water-mark，默认"我的水印"；空串关闭）
   water_mark : String
+  /// 是否强制校验行为轨迹（默认开启；旧版 AJ 客户端可显式关闭）
+  track_required : Bool
+  /// 轨迹最短总耗时（毫秒）
+  track_min_duration_ms : Int
+  /// 轨迹最少采样点数
+  track_min_points : Int
+  /// 图形验证码字符数
+  graphic_length : Int
+  /// 图形验证码字符集
+  graphic_charset : String
 }
 
 ///|
@@ -30,6 +40,11 @@ pub fn CaptchaConfig::default() -> CaptchaConfig {
     word_total_count: 4,
     interference_options: 0,
     water_mark: "我的水印",
+    track_required: true,
+    track_min_duration_ms: 200,
+    track_min_points: 4,
+    graphic_length: 4,
+    graphic_charset: "ABCDEFGHJKLMNPQR",
   }
 }
 

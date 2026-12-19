@@ -227,7 +227,10 @@ test "secure random primitives" {
     None => assert_true(false)
   }
   // 两次种子应当不同（128 位熵下碰撞概率忽略）
-  assert_true(@common.secure_seed() != 0UL)
+  match @common.secure_seed() {
+    Some(seed) => assert_true(seed != 0UL)
+    None => assert_true(false)
+  }
   match @common.secure_bytes(8) {
     Some(bs) => assert_true(bs.length() == 8)
     None => assert_true(false)

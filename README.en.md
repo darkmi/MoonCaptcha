@@ -23,7 +23,7 @@ MoonCaptcha is a behavioral CAPTCHA component based on [MoonBit](https://www.moo
 
 Traditional image CAPTCHAs force users to recognize and type in distorted characters, which is costly and frustrating. MoonCaptcha uses behavioral verification instead: users complete verification simply by sliding a puzzle piece into place, or by clicking characters on an image in the prompted order — no typing required. The frontend collects user behavior and interaction results, while the backend performs secondary validation of the CAPTCHA token, the answer, its validity period, and the request context before returning the final verification result.
 
-In addition to behavioral CAPTCHAs, MoonCaptcha retains the classic image CAPTCHA for scenarios where script execution is unavailable, accessibility is required, embedded environments are restricted, or the business still relies on traditional character-based verification. The project will also offer both popup and embedded UI integration modes, so the same verification logic can fit login dialogs, form pages, standalone verification pages, and mobile interfaces.
+In addition to behavioral CAPTCHAs, MoonCaptcha retains the classic image CAPTCHA for scenarios where script execution is unavailable, accessibility is required, embedded environments are restricted, or the business still relies on traditional character-based verification. It also provides both popup and embedded UI integration modes, so the same verification logic can fit login dialogs, form pages, standalone verification pages, and mobile interfaces.
 
 ### Key Features
 
@@ -42,8 +42,10 @@ In addition to behavioral CAPTCHAs, MoonCaptcha retains the classic image CAPTCH
 **🔐 Secure Secondary Validation**
 
 - CAPTCHAs are generated on the server side; frontend interaction results serve only as validation input;
-- CAPTCHA tokens are single-use, guarding against replay attacks;
-- Answers, validity periods, and request contexts are all validated — frontend results are never trusted blindly.
+- The default random source is the platform CSPRNG (`@env.rand`); tokens, keys, and coordinates are drawn independently, so a public token cannot reveal the answer; entropy failure fails closed;
+- Behavioral trajectory validation is enabled by default (sample density, duration, endpoint consistency, teleport/bot heuristics);
+- Tokens and secondary verification credentials are consumed atomically, are single-use, and are bound to client context;
+- Frontend results are never trusted blindly; `secretKey` is a protocol-compatibility public field, not an authentication secret.
 
 **🚀 Advantages of the MoonBit Ecosystem**
 
@@ -80,11 +82,11 @@ sequenceDiagram
 
 | Capability | Status |
 | --- | --- |
-| Slide puzzle verification (validation flow + generation logic) | 🔄 In progress (core logic implemented & tested) |
-| Text click verification (point layout + per-point validation) | 🔄 In progress (core logic implemented & tested) |
-| Image CAPTCHA | 🚧 Planned |
-| Popup / embedded UI | 🚧 Planned |
-| Backend secondary-validation API | ✅ Core implemented (get/check/verification flow with protocol-compatible layer) |
+| Slide puzzle verification (generation → trajectory → check → verify) | ✅ Implemented (full image stack + trajectory validation) |
+| Text click verification (point layout + glyph rendering + per-point validation) | ✅ Implemented (TTF rasterization) |
+| Image CAPTCHA (with no-JS form fallback) | ✅ Implemented (server-side bitmap rendering + `/graphic` form page) |
+| Popup / embedded UI | ✅ Implemented (popup by default in demo, `?ui=embed` for embedded) |
+| Backend secondary-validation API | ✅ Implemented (CSPRNG fail-closed + rate limits + atomic consumption + client binding) |
 | Documentation & examples | 🔄 In progress ([source analysis](docs/aj-captcha-analysis.md) / [migration design](docs/migration-design.md) published) |
 
 See [docs/migration-design.md](docs/migration-design.md) §5 for milestone details.

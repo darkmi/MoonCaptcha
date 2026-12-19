@@ -10,6 +10,8 @@ pub trait Cache {
   fn exists(Self, key : String) -> Bool
   /// 删除键。
   fn delete(Self, key : String) -> Unit
+  /// 原子取出并删除键（一次性令牌/凭证使用的原子消费语义）。
+  fn take(Self, key : String) -> String?
 }
 
 ///|
@@ -86,5 +88,18 @@ pub impl Cache for MemoryCache with fn delete(self, key) {
 }
 
 ///|
+/// 原子取出并删除：先判断过期，再一次性删除并返回旧值。
+pub impl Cache for MemoryCache with fn take(self, key) {
+  let value = if self.expired(key) {
+    None
+  } else {
+    self.data.get(key)
+  }
+  self.data.remove(key)
+  self.expiry.remove(key)
+  value
+}
+
+///|
 /// 将 Cache 的 trait 方法提升为 MemoryCache 的可直调方法。
-pub extend MemoryCache with Cache::{set, get, exists, delete}
+pub extend MemoryCache with Cache::{set, get, exists, delete, take}
