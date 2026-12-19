@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"/>
+  <title>MoonCaptcha 浏览器拖拽 E2E</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 16px; }
+    #result { font-weight: 700; padding: 10px; border-radius: 8px; background: #edf2f7; }
+    iframe { width: 420px; height: 640px; border: 1px solid #cbd5e0; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <h1>MoonCaptcha 浏览器拖拽 E2E</h1>
+  <div id="result">RUNNING: 正在打开弹出式验证码并模拟拖动…</div>
+  <iframe id="frame" src="/" title="MoonCaptcha demo"></iframe>
+  <script>
+    // 仅用于真实浏览器引擎内的指针事件端到端测试：在 iframe 中走完整 UI 流程
+    (async function () {
+      const out = document.getElementById('result');
+      const logs = [];
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      try {
+        const frame = document.getElementById('frame');
+        const waitFor = async (fn, ms = 6000) => {
+          const start = Date.now();
+          while (Date.now() - start < ms) {
+            try {
+              const v = fn();
+              if (v) return v;
+            } catch (e) { /* retry */ }
+            await sleep(40);
+          }
+          throw new Error('waitFor timeout');
+        };
+        // 等 iframe 真正导航到演示页并可交互（避免初始 about:blank 提前 resolve）
+        const doc = await waitFor(() => {
+          const d = frame.contentDocument;
+          return d && d.readyState === 'complete' && d.querySelector('#btn-open-captcha') ? d : null;
+        }, 10000);
+
+        // 1. 打开弹出式浮层
+        const trigger = doc.querySelector('#btn-open-captcha');
+        trigger.click();
+
+        // 2. 在真实页面组件上派发 pointer 事件（带 260ms+ 轨迹，满足后端轨迹阈值）
+        const candidates = [200, 207, 214];
+        let success = false;
+        // 每次失败会消耗 token 并换新随机 x：多轮尝试降低概率波动
+        for (let attempt = 0; attempt < 12; attempt++) {
+          const dx = candidates[attempt % candidates.length];
+          const handle = await waitFor(() => {
+            const h = doc.querySelector('#cap-handle');
+            const st = doc.querySelector('#cap-status');
+            return h && st && st.textContent.includes('请拖动') ? h : null;
+          }, 8000);
+          const rect = handle.getBoundingClientRect();
+          const startX = rect.left + 20;
+          const y = rect.top + 20;
+          const opt = { bubbles: true, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+          handle.dispatchEvent(new PointerEvent('pointerdown', { ...opt, clientX: startX, clientY: y }));
+          const progress = [0.08, 0.3, 0.62, 0.9, 1];
+          for (let i = 0; i < progress.length; i++) {
+            await sleep(i === 0 ? 55 : 65);
+            handle.dispatchEvent(
+              new PointerEvent('pointermove', { ...opt, clientX: startX + dx * progress[i], clientY: y }),
+            );
+          }
+          await sleep(20);
+          handle.dispatchEvent(
+            new PointerEvent('pointerup', { ...opt, clientX: startX + dx, clientY: y }),
+          );
+          const ok = await waitFor(() => {
+            const st = doc.querySelector('#cap-status');
+            if (st && st.textContent.includes('验证成功')) return 'ok';
+            if (st && st.textContent.includes('✗')) return 'fail';
+            return null;
+          }, 2000).catch(() => null);
+          if (ok === 'ok') {
+            success = true;
+            logs.push('dx=' + dx + ' 验证成功');
+            break;
+          }
+          logs.push('dx=' + dx + ' 重试');
+          await sleep(950);
+          await waitFor(() => {
+            const st = doc.querySelector('#cap-status');
+            return st && st.textContent.includes('请拖动') ? true : null;
+          }, 4000).catch(() => {});
+        }
+
+        const btn = doc.querySelector('#btn-login');
+        const closed = !doc.querySelector('#captcha-modal') || doc.querySelector('#captcha-modal').classList.contains('hidden');
+        if (success && btn && !btn.disabled) {
+          out.textContent = 'PASS: 弹出式浮层滑块拖拽 + 轨迹校验 + check 成功; ' + logs.join('; ');
+          out.style.background = '#f0fff4';
+          out.style.color = '#276749';
+          // 成功 450ms 后浮层自动关闭，稍等再确认
+          await sleep(700);
+          const isClosed = doc.querySelector('#captcha-modal').classList.contains('hidden');
+          if (!isClosed) out.textContent = 'FAIL: 验证成功但浮层未关闭; ' + logs.join('; ');
+        } else {
+          out.textContent = 'FAIL: ' + logs.join('; ') + ' disabled=' + (btn ? btn.disabled : 'none');
+          out.style.background = '#fff5f5';
+          out.style.color = '#c53030';
+        }
+        const _unused = closed;
+      } catch (err) {
+        out.textContent = 'ERROR: ' + (err && err.stack ? err.stack : err);
+        out.style.background = '#fff5f5';
+        out.style.color = '#c53030';
+      }
+    })();
+  </script>
+</body>
+</html>

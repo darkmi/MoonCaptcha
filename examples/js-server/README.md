@@ -9,7 +9,7 @@ examples/js-server/
 ├── moon-srv/          # MoonBit 派发层（js_captcha_init/get/check/verify）
 ├── build.js           # 构建：moon build --target js + 提取派发函数 → build/moonbit_lib.cjs
 ├── server.js          # Node HTTP 宿主
-└── test-e2e.js        # 协议端到端测试
+└── test-e2e.js        # 协议端到端测试 + 图形验证码无 JS 表单测试
 ```
 
 ## 运行
@@ -26,11 +26,12 @@ node examples/js-server/test-e2e.js
 ```
 
 端点：`POST /captcha/get`、`POST /captcha/check`、`POST /captcha/verify`、`GET /health`，
-协议与 AJ-Captcha 完全一致（repCode / AES-ECB pointJson / token 一次性 / 防重放）。
+以及图形验证码无 JS 回退页面 `GET /graphic` + `POST /graphic/verify`；
+协议与 AJ-Captcha 一致（repCode / AES-ECB pointJson / token 一次性 / 防重放 / 轨迹校验）。
 
 ## 已验证
 
-- 协议 E2E 10/10：get 双图 → 坐标容差判定（6111）→ check → verify → 防重放（6110）→ token 一次性
+- 协议 E2E 11/11：get 双图 → 坐标容差判定（6111）→ 带轨迹 check → verify → 防重放（6110）→ token 一次性；clickWord get；graphic get + 无 JS 表单页错误提交
 - 频控：同一 client 第 121 次 get 返回 6201（滑动窗口，由 MoonBit 引擎内部执行）
 
 ## 实现说明

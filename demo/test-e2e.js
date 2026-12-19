@@ -9,14 +9,26 @@
  */
 const path = require('path');
 const crypto = require('crypto');
+const net = require('net');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const { decodePNG } = require('./lib/png');
 const captcha = require('./lib/captcha');
 
-const PORT = Number(process.env.DEMO_TEST_PORT || 3311);
-const BASE = `http://127.0.0.1:${PORT}`;
+let PORT = Number(process.env.DEMO_TEST_PORT || 0);
+let BASE = '';
 const ASSETS = path.join(__dirname, 'assets');
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const p = srv.address().port;
+      srv.close(() => resolve(p));
+    });
+  });
+}
 
 function aesEncrypt(content, key) {
   const c = crypto.createCipheriv('aes-128-ecb', Buffer.from(key, 'utf8'), null);
@@ -57,7 +69,10 @@ async function postJSON(pathname, body) {
 }
 
 async function waitServer(child) {
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 80; i++) {
+    if (child.exitCode !== null) {
+      throw new Error(`demo server exited early with code ${child.exitCode}`);
+    }
     try {
       const r = await fetch(BASE + '/');
       if (r.ok) return;
@@ -159,7 +174,10 @@ async function testHTTP() {
   const d = g.repData;
   check('HTTP: token/密钥来自 CSPRNG 形状', /^[0-9a-f]{32}$/.test(d.token) && d.secretKey.length === 16);
   let solved = null;
-  for (const dx of [200, 207, 214]) {
+  // 每次 get 的 x ∈ [200,216)，±5 容差下单个候选命中率约 69%；多轮重试避免概率波动
+  const dxGuesses = [200, 207, 214];
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const dx = dxGuesses[attempt % dxGuesses.length];
     const raw = JSON.stringify({ x: dx, y: 5.0 });
     const r = await postJSON('/captcha/check', {
       captchaType: 'blockPuzzle',
@@ -191,16 +209,22 @@ async function testHTTP() {
   });
   check('HTTP: 登录重放被拒绝', replay.ok === false);
 
-  // 缺轨迹 6114
-  const gTrack = await postJSON('/captcha/get', { captchaType: 'blockPuzzle' });
-  const dt = gTrack.repData;
-  const rawT = JSON.stringify({ x: 205, y: 5.0 });
-  const rNoTrack = await postJSON('/captcha/check', {
-    captchaType: 'blockPuzzle',
-    token: dt.token,
-    pointJson: aesEncrypt(rawT, dt.secretKey),
-  });
-  check('HTTP: 缺少轨迹 → 6114', rNoTrack.repCode === '6114');
+  // 缺轨迹 6114：坐标需先命中（±5 容差），因此用候选 dx 依次尝试新 token
+  let noTrackRep = '';
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const dx = dxGuesses[attempt % dxGuesses.length];
+    const gTrack = await postJSON('/captcha/get', { captchaType: 'blockPuzzle' });
+    const dt = gTrack.repData;
+    const rawT = JSON.stringify({ x: dx, y: 5.0 });
+    const rNoTrack = await postJSON('/captcha/check', {
+      captchaType: 'blockPuzzle',
+      token: dt.token,
+      pointJson: aesEncrypt(rawT, dt.secretKey),
+    });
+    noTrackRep = rNoTrack.repCode;
+    if (noTrackRep === '6114') break;
+  }
+  check('HTTP: 缺少轨迹 → 6114', noTrackRep === '6114');
 
   // 文字点选 JSON API（回归：避免 randomInt 浮点区间报错）
   const cwGet = await postJSON('/captcha/get', { captchaType: 'clickWord' });
@@ -248,6 +272,8 @@ async function testHTTP() {
 }
 
 async function main() {
+  if (!PORT) PORT = await getFreePort();
+  BASE = `http://127.0.0.1:${PORT}`;
   const child = spawn(process.execPath, [path.join(__dirname, 'server.js')], {
     env: { ...process.env, PORT: String(PORT) },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -260,7 +286,19 @@ async function main() {
     testLibraryDirect();
     await testHTTP();
   } finally {
-    child.kill();
+    await new Promise((resolve) => {
+      if (child.exitCode !== null) return resolve();
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL');
+        resolve();
+      }, 1000);
+      timer.unref();
+      child.once('exit', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      child.kill();
+    });
   }
   const passed = results.filter(([, ok]) => ok).length;
   console.log(`\n${passed}/${results.length} passed`);

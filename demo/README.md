@@ -39,6 +39,7 @@ node demo/server.js
 
 - `http://localhost:3000/?ui=embed`：嵌入式 UI 演示；
 - `http://localhost:3000/graphic`：图形验证码无 JS 回退演示；
+- `http://localhost:3000/e2e-drag.html`：真实浏览器内的滑块拖拽/轨迹校验端到端测试页；
 - `node demo/test-e2e.js`：运行 26 项端到端与安全回归测试。
 
 ## 演示的协议要点（与 AJ-Captcha 字节级兼容）
@@ -58,6 +59,7 @@ node demo/server.js
 - `node demo/test-e2e.js`：26/26 通过（CSPRNG 形状、轨迹通过/缺少轨迹 6114、跨客户端 verify 拒绝、重放 6110、clickWord 带点击轨迹、图形验证码错误/正确/大小写、无 JS 表单页、弹层/嵌入式静态契约）
 - MoonBit 核心：`moon test` 94/94 通过（含 CSPRNG 默认服务、轨迹校验、图形验证码、客户端绑定回归测试）
 - 浏览器真实输入实测：弹出式浮层开关与 ESC/遮罩关闭、拖拽滑块带轨迹通过、点选带点击轨迹通过、登录二次校验通过
+- 浏览器指针事件 E2E：`/e2e-drag.html` 在 iframe 内打开弹出式浮层并向真实滑块派发带 260ms+ 轨迹的 pointerdown/move/up，完成 check 成功并自动关闭浮层（显示 `PASS`）
 
 ## 与真实实现的差异（演示简化）
 

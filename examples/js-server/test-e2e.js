@@ -84,6 +84,25 @@ async function main() {
     });
     check('token 二次使用 → 6110', r.repCode === '6110');
   }
+  // 4. 图形验证码 JSON + 无 JS 表单回退（由 MoonBit 引擎执行）
+  const g = await post('/captcha/get', { kind: 'graphic' });
+  check(
+    'graphic get → 0000 且不泄露答案',
+    g.repCode === '0000' && g.repData && !('answer' in g.repData) && g.repData.token.length === 32,
+  );
+  const page = await fetch(BASE + '/graphic');
+  const html = await page.text();
+  check(
+    'GET /graphic 无 JS 表单页面',
+    page.ok && html.includes('<form method="post" action="/graphic/verify"') && html.includes('data:image/png;base64,'),
+  );
+  const wrong = await fetch(BASE + '/graphic/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'token=bad&code=XXXX',
+  });
+  const wrongHtml = await wrong.text();
+  check('POST /graphic/verify 错误输入返回失败页', wrong.ok && wrongHtml.includes('验证失败'));
 
   console.log(`\n${results.filter(([, ok]) => ok).length}/${results.length} passed`);
   process.exit(results.some(([, ok]) => !ok) ? 1 : 0);

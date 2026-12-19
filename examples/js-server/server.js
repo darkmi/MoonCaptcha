@@ -53,8 +53,63 @@ function readBody(req) {
   });
 }
 
+function escHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function sendHtml(res, html) {
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.end(html);
+}
+
 const server = http.createServer(async (req, res) => {
-  const route = req.method + ' ' + req.url.split('?')[0];
+  const pathname = req.url.split('?')[0];
+  // 图形验证码无 JS 表单回退：与 demo 保持同一入口语义，核心逻辑仍由 MoonBit 引擎执行
+  if (req.method === 'GET' && pathname === '/graphic') {
+    let created;
+    try {
+      created = JSON.parse(moon.js_captcha_get(JSON.stringify({ kind: 'graphic', clientId: clientId(req) })));
+    } catch (e) {
+      return sendHtml(res, `<!doctype html><meta charset="utf-8"><p>graphic init failed: ${escHtml(e.message)}</p>`);
+    }
+    if (created.repCode !== '0000') {
+      return sendHtml(res, `<!doctype html><meta charset="utf-8"><p>图形验证码生成失败：${escHtml(created.repMsg || created.repCode)}</p>`);
+    }
+    const d = created.repData;
+    return sendHtml(res, `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MoonCaptcha 图形验证码（无 JS 回退）</title>
+<style>body{font-family:system-ui,sans-serif;background:#f7fafc;padding:24px}form{background:#fff;padding:20px;border-radius:12px;max-width:360px;margin:auto;box-shadow:0 8px 24px #0002}input,button{height:38px;font-size:15px;margin-top:10px;width:100%;box-sizing:border-box}img{display:block;margin:8px 0;width:100%;max-width:320px}button{background:#667eea;color:#fff;border:0;border-radius:8px}</style></head>
+<body><form method="post" action="/graphic/verify">
+<h2>图形验证码（无 JavaScript）</h2>
+<p>请辨认图片中的 4 个字符并输入：</p>
+<img src="data:image/png;base64,${d.originalImageBase64}" alt="图形验证码，请辨认其中的字符"/>
+<input type="hidden" name="token" value="${d.token}"/>
+<input type="text" name="code" autocomplete="off" maxlength="8" aria-label="验证码" required/>
+<button type="submit">提交验证</button>
+<p><a href="/graphic">看不清？刷新图形验证码</a></p>
+</form></body></html>`);
+  }
+  if (req.method === 'POST' && pathname === '/graphic/verify') {
+    const raw = await readBody(req);
+    const form = new URLSearchParams(raw);
+    let checked;
+    try {
+      checked = JSON.parse(moon.js_captcha_check(JSON.stringify({
+        kind: 'graphic',
+        token: form.get('token') || '',
+        pointJson: form.get('code') || '',
+        clientId: clientId(req),
+      })));
+    } catch (e) {
+      checked = { repCode: '9999', repMsg: 'exception: ' + e.message };
+    }
+    const ok = checked.repCode === '0000';
+    return sendHtml(res, `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>图形验证码结果</title>
+<style>body{font-family:system-ui,sans-serif;background:#f7fafc;padding:24px}.card{background:#fff;padding:20px;border-radius:12px;max-width:360px;margin:auto;box-shadow:0 8px 24px #0002}a{display:block;margin-top:12px}</style></head>
+<body><div class="card"><h2>${ok ? '验证通过' : '验证失败'}</h2><p>${ok ? '图形验证码二次校验已通过（无 JS 场景）。' : escHtml(checked.repMsg || '验证失败')}</p><a href="/graphic">再来一次</a></div></body></html>`);
+  }
+  const route = req.method + ' ' + pathname;
   let payload = '{}';
   if (req.method === 'POST') payload = (await readBody(req)) || '{}';
   let out;

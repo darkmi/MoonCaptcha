@@ -39,7 +39,13 @@
 
 - Node 演示默认使用**弹出式**浮层（`role="dialog"`、`aria-modal="true"`、焦点陷阱、ESC/遮罩关闭、关闭后恢复焦点、移动端底部抽屉样式），并支持 `?ui=embed` **嵌入式**模式；两种模式复用同一套 get/check/verify 与轨迹采集逻辑。
 
-## 6. 已知边界
+## 6. 浏览器自动化验证
+
+- `demo/public/e2e-drag.html` 在真实浏览器 iframe 中打开弹出式浮层，对滑块派发带时间间隔的 pointerdown/pointermove/pointerup 事件，验证轨迹采集、check 成功与浮层自动关闭；
+- `demo/test-e2e.js` 使用动态空闲端口并等待子进程退出，26 项 HTTP/安全/UI 检查稳定可复现；
+- MoonBit 核心已在 WASM 与 Native 目标各通过 94 项测试，JS 目标示例服务通过 11 项 E2E。
+
+## 7. 已知边界
 
 - `demo/lib/captcha.js` 的 `wordPositions` 是 Node 演示为免内置字体而保留的演示字段，生产请使用 MoonBit 核心（文字烧录进图片）或为演示接入服务端字体；生产响应不得返回答案坐标。
 - 轨迹校验是启发式风控，不替代服务端一次性凭证、频控与业务侧会话校验；阈值为 `CaptchaConfig` 可调项。
